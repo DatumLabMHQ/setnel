@@ -24,4 +24,6 @@ jobs:
             "https://setnel-hub.datumlabs.workers.dev/api/v1/crosscheck?key=${{ secrets.SETNEL_CRON_SECRET }}")
           echo "status: $code"
           cat /tmp/out.json
-          test "$code" = "200"
+          # A failed pass is reported once by the watchdog (this job's heartbeat goes stale on the Hub),
+          # not by a GitHub failure email on every run.
+          if [ "$code" != "200" ]; then echo "::warning::crosscheck returned $code"; fi

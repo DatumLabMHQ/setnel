@@ -1,7 +1,8 @@
 name: setnel-watchdog
 # Dead-man's-switch for Setnel. Every 15 min, checks the Hub's status endpoint
 # and pings Telegram directly if Setnel itself has gone quiet, the Hub is
-# unreachable, or alerts are stuck in the dead-letter. This is the only thing
+# unreachable, a scheduled job has stopped, or alerts are stuck in the dead-letter.
+# It pages once when a problem starts, once a day while it lasts, and once when it clears. This is the only thing
 # that catches "the monitoring stopped and nobody noticed".
 #
 # Deliberately dependency-free (plain node + global fetch) so it can't fail for
@@ -24,10 +25,27 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # The watchdog pages on change, not on every run. Its memory of what it already told you is one
+      # small JSON file, kept in the Actions cache: restore the newest copy, save a new one when it changes.
+      - name: Restore watchdog state
+        uses: actions/cache/restore@v4
+        with:
+          path: .watchdog
+          key: setnel-watchdog-state-${{ github.run_id }}
+          restore-keys: setnel-watchdog-state-
       - name: Run watchdog
+        id: wd
         env:
           SETNEL_STATUS_URL: https://setnel-hub.datumlabs.workers.dev/api/v1/status
           SETNEL_STALE_MIN: '30'
+          SETNEL_REMIND_HOURS: '24'
+          WATCHDOG_STATE_FILE: .watchdog/state.json
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: node scripts/watchdog.mjs
+      - name: Save watchdog state
+        if: always() && steps.wd.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .watchdog
+          key: setnel-watchdog-state-${{ github.run_id }}
